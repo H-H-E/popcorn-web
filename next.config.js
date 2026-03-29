@@ -9,12 +9,6 @@ const nextConfig = {
   eslint: {
     ignoreDuringBuilds: true,
   },
-  webpack: (config, { isServer }) => {
-    if (isServer) {
-      config.externals.push('webtorrent')
-    }
-    return config
-  },
 }
 
 module.exports = nextConfig

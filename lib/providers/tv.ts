@@ -68,57 +68,25 @@ async function tryEndpoints<T>(
   params: URLSearchParams,
   formatter: (data: any) => T
 ): Promise<T | null> {
-  const errors: string[] = []
-  
-  for (const endpoint of TV_API_ENDPOINTS) {
-    try {
-      const url = `${endpoint}${path}?${params.toString()}`
-      console.log(`Trying TV API: ${url}`)
-      
-      const res = await fetch(url, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Linux) AppleWebKit/534.30 (KHTML, like Gecko) PT/4.4.0',
-          'Accept': 'application/json',
-        },
-      })
+  try {
+    // Use server-side API route
+    const page = path.split('/')[1] || '1'
+    const url = `/api/shows?page=${page}&${params.toString()}`
+    
+    const res = await fetch(url)
 
-      if (res.ok) {
-        const data = await res.json()
-        return formatter(data)
-      } else {
-        errors.push(`${endpoint}: HTTP ${res.status}`)
-      }
-    } catch (e) {
-      const errorMsg = e instanceof Error ? e.message : String(e)
-      console.warn(`TV API endpoint failed: ${endpoint}`, e)
-      errors.push(`${endpoint}: ${errorMsg}`)
+    if (res.ok) {
+      const data = await res.json()
+      return formatter(data)
+    } else {
+      const error = await res.json()
+      throw new Error(error.error || `HTTP ${res.status}`)
     }
+  } catch (e) {
+    const errorMsg = e instanceof Error ? e.message : String(e)
+    console.error('TV API failed:', e)
+    return null
   }
-  
-  // Try CORS proxies as last resort
-  for (const proxy of CORS_PROXIES) {
-    try {
-      const targetUrl = `https://popcorn-time-api.com/${path}?${params.toString()}`
-      const url = `${proxy}${encodeURIComponent(targetUrl)}`
-      console.log(`Trying TV CORS proxy: ${url}`)
-      
-      const res = await fetch(url)
-
-      if (res.ok) {
-        const data = await res.json()
-        return formatter(data)
-      } else {
-        errors.push(`proxy: HTTP ${res.status}`)
-      }
-    } catch (e) {
-      const errorMsg = e instanceof Error ? e.message : String(e)
-      console.warn(`TV CORS proxy failed:`, e)
-      errors.push(`proxy: ${errorMsg}`)
-    }
-  }
-  
-  console.error(`All TV API mirrors failed: ${errors.join('; ')}`)
-  return null
 }
 
 export async function fetchShows(filters: {
