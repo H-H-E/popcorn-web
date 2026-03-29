@@ -1,79 +1,185 @@
-import { Show, Filters } from '@/types'
+'use client'
 
-// TV API endpoint - using same onion address from original
-const TV_API = 'http://popcornsayzvav2ouwl2iussmgcmfw6wuat7gnoldwfjupfcea5tnyad.onion/'
+import type { Show, Filters, FetchResponse } from '../../types'
 
-// Fallback: use a CORS proxy or mirror if needed
-const TV_API_PROXY = 'https://tv-v2.api-fetch.website/'
+// TV API endpoints - try each until one works
+const TV_API_ENDPOINTS = [
+  'https://tv-v2.api-fetch.website/',
+  'https://popcorn-time-api.com/',
+]
 
-export async function fetchShows(filters: {
-  page?: number
-  genre?: string
-  sort?: string
-  keywords?: string
-}): Promise<{ shows: Show[]; hasMore: boolean }> {
-  const params = new URLSearchParams({
-    sort: filters.sort === 'popularity' ? 'seeds' : filters.sort || 'seeds',
-    limit: '50',
-  })
-
-  if (filters.page) params.set('page', String(filters.page))
-  if (filters.genre && filters.genre !== 'All') params.set('genre', filters.genre)
-  if (filters.keywords) params.set('keywords', filters.keywords.trim())
-
-  // Try primary then fallback
-  const urls = [
-    `${TV_API}shows/${filters.page || 1}?${params}`,
-    `${TV_API_PROXY}shows/${filters.page || 1}?${params}`,
-  ]
-
-  for (const url of urls) {
-    try {
-      const res = await fetch(url, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Linux) AppleWebkit/534.30 (KHTML, like Gecko) PT/4.4.0',
-        },
-        next: { revalidate: 3600 },
-      })
-
-      if (res.ok) {
-        const data = await res.json()
-        const shows = (Array.isArray(data) ? data : []).map(formatShow)
-        return { shows, hasMore: shows.length === 50 }
-      }
-    } catch (e) {
-      console.warn(`TV API failed for ${url}:`, e)
-    }
+interface TVShowResponse {
+  _id: string
+  imdb_id: string
+  tvdb_id: string
+  title: string
+  year: number
+  slug: string
+  synopsis: string
+  runtime: number
+  status: string
+  type: string
+  genres: string[]
+  images?: {
+    poster?: string
+    fanart?: string
+    banner?: string
   }
-
-  return { shows: [], hasMore: false }
+  rating?: {
+    percentage?: number
+    votes?: number
+    loved?: number
+    hated?: number
+  }
+  locale?: string
+  contentLocale?: string
+  num_seasons?: number
+  episodes?: any[]
 }
 
-function formatShow(show: any): Show {
+function formatShow(show: TVShowResponse): Show {
+  const rating = show.rating?.percentage ? show.rating.percentage / 10 : 0
+  
   return {
+    type: 'show',
     tvdb_id: show.tvdb_id || show._id,
     imdb_id: show.imdb_id,
     title: show.title,
     year: show.year,
-    rating: show.rating?.percentage ? show.rating.percentage / 10 : 0,
-    synopsis: show.synopsis || show.overview,
-    poster: show.images?.poster || show.poster,
-    backdrop: show.images?.fanart || show.images?.banner,
+    rating: rating,
+    synopsis: show.synopsis,
+    poster: show.images?.poster || '',
+    backdrop: show.images?.fanart || show.images?.banner || '',
     genres: show.genres || [],
-    status: show.status,
-    runtime: show.runtime,
+    status: show.status || '',
+    runtime: show.runtime || 0,
+    images: show.images,
   }
+}
+
+async function tryEndpoints<T>(
+  path: string,
+  params: URLSearchParams,
+  formatter: (data: any) => T
+): Promise<T | null> {
+  for (const endpoint of TV_API_ENDPOINTS) {
+    try {
+      const url = `${endpoint}${path}?${params.toString()}`
+      
+      const res = await fetch(url, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Linux) AppleWebKit/534.30 (KHTML, like Gecko) PT/4.4.0',
+          'Accept': 'application/json',
+        },
+      })
+
+      if (res.ok) {
+        const data = await res.json()
+        return formatter(data)
+      }
+    } catch (e) {
+      console.warn(`TV API endpoint failed: ${endpoint}`, e)
+    }
+  }
+  return null
+}
+
+export async function fetchShows(filters: {
+  page?: number
+  keywords?: string
+  genre?: string
+  sorter?: string
+  order?: number
+}): Promise<FetchResponse<Show>> {
+  const page = filters.page || 1
+  const params = new URLSearchParams({
+    sort: 'seeds',
+    limit: '50',
+  })
+
+  if (filters.keywords) {
+    params.set('keywords', filters.keywords.trim())
+  }
+  if (filters.genre && filters.genre !== 'All') {
+    params.set('genre', filters.genre)
+  }
+  if (filters.order) {
+    params.set('order', String(filters.order))
+  }
+  if (filters.sorter && filters.sorter !== 'popularity') {
+    params.set('sort', filters.sorter)
+  }
+
+  const result = await tryEndpoints(
+    `shows/${page}`,
+    params,
+    (data: TVShowResponse[]) => {
+      const shows = (Array.isArray(data) ? data : []).map(show => {
+        const formatted = formatShow(show)
+        formatted.type = 'show'
+        return formatted
+      })
+      return {
+        results: shows,
+        hasMore: shows.length === 50,
+      }
+    }
+  )
+
+  return result || { results: [], hasMore: false }
 }
 
 export function getShowFilters(): Filters {
   return {
     genres: [
-      'All', 'Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary',
-      'Drama', 'Family', 'Fantasy', 'Horror', 'Mini Series', 'Mystery', 'News',
-      'Reality', 'Romance', 'Science Fiction', 'Sport', 'Thriller', 'Western'
+      'All', 'Action', 'Adventure', 'Animation', 'Children', 'Comedy', 'Crime',
+      'Documentary', 'Drama', 'Family', 'Fantasy', 'Game Show', 'Home and Garden',
+      'Horror', 'Mini Series', 'Mystery', 'News', 'Reality', 'Romance',
+      'Science Fiction', 'Soap', 'Special Interest', 'Sport', 'Suspense',
+      'Talk Show', 'Thriller', 'Western'
     ],
     sorters: ['trending', 'popularity', 'updated', 'year', 'name', 'rating'],
     types: [],
     ratings: ['All'],
   }
+}
+
+export async function fetchShowDetails(imdb_id: string): Promise<Show | null> {
+  const params = new URLSearchParams()
+  
+  const result = await tryEndpoints(
+    `show/${imdb_id}`,
+    params,
+    (data: TVShowResponse) => formatShow(data)
+  )
+
+  return result
+}
+
+export async function fetchShowTorrents(imdb_id: string): Promise<any> {
+  const params = new URLSearchParams()
+  
+  const result = await tryEndpoints(
+    `show/${imdb_id}/torrents`,
+    params,
+    (data: any) => data
+  )
+
+  return result || {}
+}
+
+export async function fetchEpisodeTorrents(
+  imdb_id: string,
+  season: number,
+  episode: number
+): Promise<any> {
+  const params = new URLSearchParams()
+  
+  const result = await tryEndpoints(
+    `show/${imdb_id}/${season}/${episode}/torrents`,
+    params,
+    (data: any) => data
+  )
+
+  return result || {}
 }

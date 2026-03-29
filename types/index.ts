@@ -1,15 +1,4 @@
-export interface Movie {
-  imdb_id: string
-  title: string
-  year: number
-  rating: number
-  runtime: number
-  synopsis: string
-  poster: string
-  backdrop: string
-  genres: string[]
-  torrents: Record<string, Torrent>
-}
+'use client'
 
 export interface Torrent {
   url: string
@@ -22,7 +11,29 @@ export interface Torrent {
   peer: number
 }
 
+export interface Movie {
+  type: 'movie'
+  imdb_id: string
+  title: string
+  year: number
+  genre: string[]
+  rating: number
+  runtime: number
+  images?: string
+  image: string
+  cover: string
+  backdrop: string
+  poster: string
+  synopsis: string
+  trailer: string | false
+  certification: string
+  torrents: Record<string, Torrent>
+  defaultAudio: string
+  langs: Record<string, Record<string, Torrent>>
+}
+
 export interface Show {
+  type: 'show'
   tvdb_id: string
   imdb_id: string
   title: string
@@ -34,6 +45,11 @@ export interface Show {
   genres: string[]
   status: string
   runtime: number
+  images?: {
+    poster?: string
+    fanart?: string
+    banner?: string
+  }
 }
 
 export interface Filters {
@@ -48,6 +64,14 @@ export interface FilterState {
   sort?: string
   quality?: string
   rating?: string
+  order?: number
   page?: number
   keywords?: string
+  sorter?: string
+  type?: string
+}
+
+export interface FetchResponse<T> {
+  results: T[]
+  hasMore: boolean
 }

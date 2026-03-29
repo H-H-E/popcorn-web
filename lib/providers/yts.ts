@@ -1,31 +1,45 @@
-import { Movie, Filters } from '@/types'
+'use client'
 
-const YTS_API = 'https://yts.mx/'
+import type { Movie, Filters, FetchResponse, Torrent } from '../../types'
+
+const YTS_API = 'https://yts.mx'
 
 interface YTSResponse {
+  status: string
+  status_message: string
   data: {
-    movies?: YTSMovie[]
     movie_count?: number
+    limit?: number
     page_number?: number
+    movies?: YTSMovie[]
   }
 }
 
 interface YTSMovie {
   id: number
+  url: string
   imdb_code: string
+  title: string
   title_english: string
+  title_long: string
+  slug: string
   year: number
   rating: number
   runtime: number
   genres: string[]
   description_full: string
-  large_cover_image: string
-  background_image_original: string
+  synopsis: string
   yt_trailer_code: string
-  mpa_rating: string
   language: string
-  slug: string
+  mpa_rating: string
+  background_image: string
+  background_image_original: string
+  small_cover_image: string
+  medium_cover_image: string
+  large_cover_image: string
   torrents: YTSTorrent[]
+  date_uploaded: string
+  date_uploaded_unix: number
 }
 
 interface YTSTorrent {
@@ -33,74 +47,34 @@ interface YTSTorrent {
   hash: string
   quality: string
   type: string
-  size: string
-  size_bytes: number
   seeds: number
   peers: number
+  size: string
+  size_bytes: number
+  date_uploaded: string
+  date_uploaded_unix: number
 }
 
-export async function fetchMovies(filters: {
-  page?: number
-  genre?: string
-  quality?: string
-  sort?: string
-  keywords?: string
-  rating?: string
-}): Promise<{ movies: Movie[]; hasMore: boolean }> {
-  const params = new URLSearchParams({
-    sort_by: getSortBy(filters.sort),
-    limit: '50',
-    with_rt_ratings: 'true',
-  })
-
-  if (filters.page) params.set('page', String(filters.page))
-  if (filters.genre && filters.genre !== 'All') params.set('genre', filters.genre)
-  if (filters.quality && filters.quality !== 'All') params.set('quality', filters.quality)
-  if (filters.keywords) {
-    const sanitized = filters.keywords
-      .trim()
-      .replace(/\s|-|'|:\./g, 'temp0123')
-      .replace(/[^a-zA-Z0-9]/g, '')
-      .replace(/temp0123/g, '% ')
-    params.set('query_term', sanitized)
-  }
-  if (filters.rating && filters.rating !== 'All') {
-    params.set('minimum_rating', filters.rating.replace('r', ''))
-  }
-
-  const url = `${YTS_API}api/v2/list_movies.json?${params}`
-  
-  const res = await fetch(url, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Linux) AppleWebkit/534.30 (KHTML, like Gecko) PT/4.4.0',
-    },
-    next: { revalidate: 3600 }, // 1 hour cache
-  })
-
-  if (!res.ok) {
-    throw new Error(`YTS API failed: ${res.status}`)
-  }
-
-  const data: YTSResponse = await res.json()
-  
-  const movies = (data.data.movies || []).map(formatMovie)
-  const hasMore = data.data.movie_count 
-    ? data.data.movie_count > (data.data.page_number || 1) * 50 
-    : false
-
-  return { movies, hasMore }
+function capitalizeEach(str: string): string {
+  return str
+    .split(/[-\s]+/)
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ')
 }
 
 function formatMovie(movie: YTSMovie): Movie {
-  const torrents: Record<string, any> = {}
-  
-  if (movie.torrents) {
-    for (const t of movie.torrents) {
+  const torrents: Record<string, Torrent> = {}
+
+  if (movie.torrents && movie.torrents.length > 0) {
+    // Build torrents from right to left (reduceRight behavior from original)
+    const torrentArray = [...movie.torrents].reverse()
+    for (const t of torrentArray) {
+      const dn = `${capitalizeEach(movie.slug).replace(/-+/g, '.')}.${t.quality}.${capitalizeEach(t.type)}-YTS`
       torrents[t.quality] = {
         url: t.url,
-        magnet: `magnet:?xt=urn:btih:${t.hash}&dn=${movie.slug}. ${t.quality}.${t.type}-YTS`,
-        source: movie.url || '',
-        provider: 'YTS',
+        magnet: `magnet:?xt=urn:btih:${t.hash}&dn=${dn}`,
+        source: movie.url,
+        provider: 'Yts',
         size: t.size_bytes,
         filesize: t.size,
         seed: t.seeds,
@@ -109,34 +83,105 @@ function formatMovie(movie: YTSMovie): Movie {
     }
   }
 
+  const curLang = movie.language === 'cn' ? 'zh-cn' : movie.language
+
   return {
+    type: 'movie',
     imdb_id: movie.imdb_code,
     title: movie.title_english,
     year: movie.year,
+    genre: movie.genres || [],
     rating: movie.rating,
     runtime: movie.runtime,
-    synopsis: movie.description_full,
-    poster: movie.large_cover_image,
+    images: '',
+    image: movie.large_cover_image,
+    cover: movie.large_cover_image,
     backdrop: movie.background_image_original,
-    genres: movie.genres || [],
-    torrents,
+    poster: movie.large_cover_image,
+    synopsis: movie.description_full || movie.synopsis,
+    trailer: movie.yt_trailer_code ? `https://www.youtube.com/watch?v=${movie.yt_trailer_code}` : false,
+    certification: movie.mpa_rating,
+    torrents: torrents,
+    defaultAudio: curLang,
+    langs: { [curLang]: torrents },
   }
 }
 
-function getSortBy(sort?: string): string {
-  switch (sort) {
-    case 'popularity':
-    case 'trending':
-      return 'download_count'
-    case 'rating':
-      return 'rating'
-    case 'year':
-      return 'year'
-    case 'title':
-      return 'title'
-    default:
-      return 'date_added'
+export async function fetchMovies(filters: {
+  page?: number
+  keywords?: string
+  genre?: string
+  type?: string
+  sorter?: string
+  order?: number
+  rating?: string
+}): Promise<FetchResponse<Movie>> {
+  const params: Record<string, string> = {
+    sort_by: 'date_added',
+    limit: '50',
+    with_rt_ratings: 'true',
   }
+
+  if (filters.page) {
+    params.page = String(filters.page)
+  }
+  if (filters.keywords) {
+    // Same sanitization as original yts.js
+    params.query_term = filters.keywords
+      .trim()
+      .replace(/\s|-|'|:\./g, 'temp0123')
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .replace(/temp0123/g, '% ')
+  }
+  if (filters.type && filters.type !== 'All') {
+    params.quality = filters.type
+  }
+  if (filters.genre && filters.genre !== 'All') {
+    params.genre = filters.genre
+  }
+  if (filters.order === 1) {
+    params.order_by = 'asc'
+  }
+  if (filters.sorter && filters.sorter !== 'last added') {
+    switch (filters.sorter) {
+      case 'popularity':
+      case 'trending':
+        params.sort_by = 'download_count'
+        break
+      default:
+        params.sort_by = filters.sorter
+    }
+  }
+  if (filters.rating && filters.rating !== 'All') {
+    params.minimum_rating = filters.rating.replace('r', '')
+  }
+
+  const queryString = new URLSearchParams(params).toString()
+  const url = `${YTS_API}/api/v2/list_movies.json?${queryString}`
+
+  const res = await fetch(url, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Linux) AppleWebKit/534.30 (KHTML, like Gecko) PT/4.4.0',
+      'Accept': 'application/json',
+    },
+  })
+
+  if (!res.ok) {
+    throw new Error(`YTS API failed: ${res.status} ${res.statusText}`)
+  }
+
+  const data: YTSResponse = await res.json()
+
+  if (data.status !== 'ok') {
+    throw new Error(`YTS API error: ${data.status_message}`)
+  }
+
+  const movies = (data.data.movies || []).map(formatMovie)
+  const hasMore = data.data.movie_count
+    ? data.data.movie_count > ((data.data.page_number || 1) * (data.data.limit || 50))
+    : false
+
+  return { results: movies, hasMore }
 }
 
 export function getMovieFilters(): Filters {
@@ -147,8 +192,53 @@ export function getMovieFilters(): Filters {
       'Horror', 'Music', 'Musical', 'Mystery', 'Romance', 'Sci-Fi', 'Short',
       'Sport', 'Thriller', 'War', 'Western'
     ],
-    sorters: ['trending', 'popularity', 'rating', 'year', 'title'],
+    sorters: ['trending', 'popularity', 'last added', 'year', 'title', 'rating'],
     types: ['All', '720p', '1080p', '2160p', '3D'],
-    ratings: ['All', '9', '8', '7', '6', '5', '4', '3', '2', '1'],
+    ratings: ['All', 'r9', 'r8', 'r7', 'r6', 'r5', 'r4', 'r3', 'r2', 'r1'],
   }
+}
+
+export async function fetchMovieDetails(imdb_id: string): Promise<Movie | null> {
+  const params = new URLSearchParams({
+    with_images: 'true',
+    with_cast: 'true',
+  })
+  const url = `${YTS_API}/api/v2/movie_details.json?movie_id=${imdb_id}&${params}`
+
+  const res = await fetch(url, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Linux) AppleWebKit/534.30 (KHTML, like Gecko) PT/4.4.0',
+      'Accept': 'application/json',
+    },
+  })
+
+  if (!res.ok) {
+    throw new Error(`YTS API failed: ${res.status}`)
+  }
+
+  const data: YTSResponse = await res.json()
+  
+  if (!data.data.movies || data.data.movies.length === 0) {
+    return null
+  }
+
+  return formatMovie(data.data.movies[0])
+}
+
+export async function fetchMovieSuggestions(movie_id: string): Promise<Movie[]> {
+  const url = `${YTS_API}/api/v2/movie_suggestions.json?movie_id=${movie_id}`
+
+  const res = await fetch(url, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Linux) AppleWebKit/534.30 (KHTML, like Gecko) PT/4.4.0',
+      'Accept': 'application/json',
+    },
+  })
+
+  if (!res.ok) {
+    return []
+  }
+
+  const data: YTSResponse = await res.json()
+  return (data.data.movies || []).map(formatMovie)
 }
