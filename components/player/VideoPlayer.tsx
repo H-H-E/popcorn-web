@@ -130,7 +130,7 @@ export function VideoPlayer({ magnetUri }: VideoPlayerProps) {
         setError('')
 
         // Create WebTorrent client
-        const client = createClient()
+        const client = await createClient()
         clientRef.current = client
 
         // Handle client-level errors
