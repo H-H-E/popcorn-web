@@ -1,15 +1,14 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  output: 'export',
-  distDir: 'dist',
   images: {
     unoptimized: true,
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: '**',
-      },
-    ],
+  },
+  webpack: (config, { isServer }) => {
+    // WebTorrent has native dependencies that don't work well with SSR
+    if (isServer) {
+      config.externals.push('webtorrent')
+    }
+    return config
   },
 }
 
