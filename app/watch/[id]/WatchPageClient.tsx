@@ -1,8 +1,8 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { useParams } from 'next/navigation'
-import { Movie, Show, Torrent } from '@/types'
+import { useState, useEffect, useCallback } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { Movie, Show } from '@/types'
 import { fetchMovies } from '@/lib/providers/yts'
 import { fetchShows } from '@/lib/providers/tv'
 import { VideoPlayer } from '@/components/player/VideoPlayer'
@@ -12,8 +12,8 @@ import Link from 'next/link'
 import { ArrowLeft, Clock, Calendar, Star, Tv } from 'lucide-react'
 
 export default function WatchPageClient() {
-  const params = useParams()
-  const id = params.id as string
+  const searchParams = useSearchParams()
+  const id = searchParams.get('id') // id format: "movie-tt123456" or "show-12345"
   
   const [item, setItem] = useState<Movie | Show | null>(null)
   const [type, setType] = useState<'movie' | 'show'>('movie')
@@ -22,54 +22,58 @@ export default function WatchPageClient() {
   const [activeMagnet, setActiveMagnet] = useState<string | null>(null)
   const [activeQuality, setActiveQuality] = useState<string | null>(null)
 
-  useEffect(() => {
-    const loadItem = async () => {
-      setLoading(true)
-      setError(null)
+  const loadItem = useCallback(async () => {
+    if (!id) {
+      setError('No ID provided')
+      setLoading(false)
+      return
+    }
+
+    setLoading(true)
+    setError(null)
+    
+    try {
+      const [itemType, itemId] = id.split('-')
       
-      try {
-        const [itemType, itemId] = id.split('-')
+      if (itemType === 'movie') {
+        setType('movie')
+        const { results: movies } = await fetchMovies({ keywords: itemId })
+        const movie = movies.find(m => m.imdb_id === itemId)
         
-        if (itemType === 'movie') {
-          setType('movie')
-          // Search by imdb_id - fetch and find matching movie
-          const { movies } = await fetchMovies({ keywords: itemId })
-          const movie = movies.find(m => m.imdb_id === itemId)
-          
-          if (movie) {
-            setItem(movie)
-            // Auto-select best quality
-            const qualities = Object.keys(movie.torrents || {})
-            const bestQuality = qualities.includes('1080p') ? '1080p' : 
-                               qualities.includes('720p') ? '720p' : 
-                               qualities[0]
-            if (bestQuality) {
-              setActiveQuality(bestQuality)
-              setActiveMagnet(movie.torrents[bestQuality].magnet)
-            }
-          } else {
-            setError('Movie not found')
+        if (movie) {
+          setItem(movie)
+          const qualities = Object.keys(movie.torrents || {})
+          const bestQuality = qualities.includes('1080p') ? '1080p' : 
+                             qualities.includes('720p') ? '720p' : 
+                             qualities[0]
+          if (bestQuality) {
+            setActiveQuality(bestQuality)
+            setActiveMagnet(movie.torrents[bestQuality].magnet)
           }
         } else {
-          setType('show')
-          const { shows } = await fetchShows({ keywords: itemId })
-          const show = shows.find(s => s.tvdb_id === itemId)
-          
-          if (show) {
-            setItem(show)
-          } else {
-            setError('Show not found')
-          }
+          setError('Movie not found')
         }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load')
-      } finally {
-        setLoading(false)
+      } else {
+        setType('show')
+        const { results: shows } = await fetchShows({ keywords: itemId })
+        const show = shows.find(s => s.tvdb_id === itemId)
+        
+        if (show) {
+          setItem(show)
+        } else {
+          setError('Show not found')
+        }
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load')
+    } finally {
+      setLoading(false)
     }
-    
-    loadItem()
   }, [id])
+
+  useEffect(() => {
+    loadItem()
+  }, [loadItem])
 
   const handleTorrentSelect = (quality: string, magnet: string) => {
     setActiveQuality(quality)
@@ -103,7 +107,6 @@ export default function WatchPageClient() {
 
   return (
     <div className="min-h-screen">
-      {/* Backdrop */}
       {item.backdrop && (
         <div className="absolute inset-0 h-[60vh] overflow-hidden">
           <Image
@@ -128,7 +131,6 @@ export default function WatchPageClient() {
         </Link>
 
         <div className="flex flex-col gap-6 lg:flex-row lg:gap-8">
-          {/* Poster */}
           <div className="flex-shrink-0 mx-auto lg:mx-0">
             <div className="poster-aspect relative w-48 md:w-64 overflow-hidden rounded-lg shadow-2xl">
               {item.poster ? (
@@ -148,7 +150,6 @@ export default function WatchPageClient() {
             </div>
           </div>
 
-          {/* Info */}
           <div className="flex-1">
             <h1 className="mb-2 text-2xl font-bold md:text-4xl">{item.title}</h1>
             
@@ -178,7 +179,7 @@ export default function WatchPageClient() {
             </div>
 
             <div className="mb-4 flex flex-wrap gap-1 md:gap-2">
-              {(item.genre || item.genres)?.map((g) => (
+              {((isMovie ? (item as Movie).genre : (item as Show).genres) || []).map((g) => (
                 <span key={g} className="rounded-full bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)] md:px-3 md:py-1 md:text-xs">
                   {g}
                 </span>
@@ -189,14 +190,12 @@ export default function WatchPageClient() {
               {item.synopsis || 'No synopsis available.'}
             </p>
 
-            {/* Video Player */}
             {activeMagnet && (
               <div className="mb-6">
                 <VideoPlayer magnetUri={activeMagnet} />
               </div>
             )}
 
-            {/* Torrent Selection */}
             {isMovie && movie?.torrents && Object.keys(movie.torrents).length > 0 && (
               <div>
                 <h2 className="mb-3 text-base font-semibold md:text-lg">Select Quality</h2>

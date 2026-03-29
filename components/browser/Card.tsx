@@ -16,7 +16,7 @@ function getItemId(item: Movie | Show, type: 'movie' | 'show'): string {
 
 export function Card({ item, type }: CardProps) {
   const id = getItemId(item, type)
-  const href = `/watch/${type === 'movie' ? 'movie' : 'show'}-${id}`
+  const href = `/watch?id=${type === 'movie' ? 'movie' : 'show'}-${id}`
 
   return (
     <Link 

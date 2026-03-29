@@ -20,13 +20,13 @@ function SeriesContent() {
     setError(null)
     
     try {
-      const { shows: data } = await fetchShows({
+      const { results } = await fetchShows({
         page: parseInt(searchParams.get('page') || '1'),
         genre: searchParams.get('genre') || undefined,
-        sort: searchParams.get('sort') || undefined,
+        sorter: searchParams.get('sort') || undefined,
         keywords: searchParams.get('keywords') || undefined,
       })
-      setShows(data)
+      setShows(results)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load shows')
     } finally {

@@ -1,17 +1,6 @@
 'use client'
 
-import WebTorrent from 'webtorrent'
-
-// Public WebRTC trackers for browser WebTorrent
-const DEFAULT_TRACKERS = [
-  'wss://tracker.openwebtorrent.com',
-  'wss://tracker.webtorrent.dev',
-  'wss://tracker.btorrent.xyz',
-]
-
-// Video file extensions we support
-const VIDEO_EXTENSIONS = /\.(mp4|mkv|avi|mov|webm|ogv|ogg)$/i
-
+// WebTorrent types - re-export for consumers
 export interface TorrentFileInfo {
   name: string
   length: number
@@ -19,11 +8,11 @@ export interface TorrentFileInfo {
 }
 
 export interface TorrentProgress {
-  progress: number // 0-100
+  progress: number
   downloaded: number
   total: number
-  downloadSpeed: number // bytes/sec
-  uploadSpeed: number // bytes/sec
+  downloadSpeed: number
+  uploadSpeed: number
   peers: number
   numPeers: number
 }
@@ -56,20 +45,42 @@ export interface TorrentInstance {
 }
 
 export interface WebTorrentClient {
-  add: (
-    magnetUri: string,
-    options?: object,
-    callback?: (torrent: TorrentInstance) => void
-  ) => TorrentInstance
+  add: (magnetUri: string, options?: object, callback?: (torrent: TorrentInstance) => void) => TorrentInstance
   remove: (magnetUri: string, callback?: () => void) => void
   destroy: (callback?: () => void) => void
   on: (event: string, callback: (...args: any[]) => void) => void
 }
 
+// Lazy load WebTorrent - only on client
+let WebTorrentModule: any = null
+
+async function getWebTorrent(): Promise<any> {
+  if (typeof window === 'undefined') {
+    throw new Error('WebTorrent can only be used in the browser')
+  }
+  
+  if (!WebTorrentModule) {
+    WebTorrentModule = (await import('webtorrent')).default
+  }
+  return WebTorrentModule
+}
+
+// Public WebRTC trackers for browser WebTorrent
+const DEFAULT_TRACKERS = [
+  'wss://tracker.openwebtorrent.com',
+  'wss://tracker.webtorrent.dev',
+  'wss://tracker.btorrent.xyz',
+]
+
+// Video file extensions we support
+const VIDEO_EXTENSIONS = /\.(mp4|mkv|avi|mov|webm|ogv|ogg)$/i
+
 /**
  * Create a WebTorrent client with configured WebRTC trackers
  */
-export function createClient(): WebTorrentClient {
+export async function createClient(): Promise<WebTorrentClient> {
+  const WebTorrent = await getWebTorrent()
+  
   const client = new WebTorrent({
     tracker: {
       wss: DEFAULT_TRACKERS,
@@ -80,20 +91,18 @@ export function createClient(): WebTorrentClient {
 }
 
 /**
- * Find the best video file from a torrent
- * Prefers larger files (likely main content) over samples/extras
+ * Find the largest video file in a torrent
  */
-export function findVideoFile(files: VideoFile[]): VideoFile | null {
-  const videoFiles = files.filter((file) => VIDEO_EXTENSIONS.test(file.name))
+export function findVideoFile(files: any[]): any | null {
+  if (!files || files.length === 0) return null
 
-  if (videoFiles.length === 0) {
-    return null
-  }
+  const videoFiles = files.filter((f) => VIDEO_EXTENSIONS.test(f.name))
 
-  // Sort by file size descending (main movie is usually largest)
-  videoFiles.sort((a, b) => b.length - a.length)
+  if (videoFiles.length === 0) return null
 
-  return videoFiles[0]
+  // Return the largest video file (likely the main content)
+  return videoFiles.reduce((largest, file) => 
+    (file.length > largest.length ? file : largest), videoFiles[0])
 }
 
 /**
@@ -134,7 +143,7 @@ export function formatSpeed(bytesPerSecond: number): string {
  */
 export function getTorrentProgress(torrent: TorrentInstance): TorrentProgress {
   return {
-    progress: Math.round(torrent.progress * 1000) / 10, // 1 decimal place
+    progress: Math.round(torrent.progress * 1000) / 10,
     downloaded: torrent.downloaded,
     total: torrent.length || 0,
     downloadSpeed: torrent.downloadSpeed || 0,
@@ -165,7 +174,6 @@ export function formatTimeRemaining(seconds: number): string {
 
 /**
  * Get buffer status for video streaming
- * Returns percentage of video that's buffered and ready to play
  */
 export function getBufferStatus(videoElement: HTMLVideoElement): {
   buffered: number
@@ -183,7 +191,6 @@ export function getBufferStatus(videoElement: HTMLVideoElement): {
     return { buffered: 0, current: currentTime, total: videoElement.duration || 0 }
   }
 
-  // Find the buffered range that contains current time
   let bufferedEnd = 0
   for (let i = 0; i < buffered.length; i++) {
     if (buffered.start(i) <= currentTime && buffered.end(i) >= currentTime) {

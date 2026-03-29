@@ -20,15 +20,15 @@ function MovieContent() {
     setError(null)
     
     try {
-      const { movies: data } = await fetchMovies({
+      const { results } = await fetchMovies({
         page: parseInt(searchParams.get('page') || '1'),
         genre: searchParams.get('genre') || undefined,
-        quality: searchParams.get('quality') || undefined,
-        sort: searchParams.get('sort') || undefined,
+        type: searchParams.get('quality') || undefined,
+        sorter: searchParams.get('sort') || undefined,
         keywords: searchParams.get('keywords') || undefined,
         rating: searchParams.get('rating') || undefined,
       })
-      setMovies(data)
+      setMovies(results)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load movies')
     } finally {
