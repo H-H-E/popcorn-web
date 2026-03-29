@@ -5,10 +5,9 @@ import type { Movie, Filters, FetchResponse, Torrent } from '../../types'
 // YTS API mirrors - tried in order until one works
 const YTS_APIS = [
   'https://yts.mx',
-  'https://fusme.link',
-  'https://jfper.link',
-  'https://uxert.link',
-  'https://yrkde.link',
+  'https://yts.lt',
+  'https://yts.am',
+  'https://yts.ag',
 ]
 
 interface YTSResponse {
