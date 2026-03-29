@@ -2,7 +2,14 @@
 
 import type { Movie, Filters, FetchResponse, Torrent } from '../../types'
 
-const YTS_API = 'https://yts.mx'
+// YTS API mirrors - tried in order until one works
+const YTS_APIS = [
+  'https://yts.mx',
+  'https://fusme.link',
+  'https://jfper.link',
+  'https://uxert.link',
+  'https://yrkde.link',
+]
 
 interface YTSResponse {
   status: string
@@ -157,31 +164,38 @@ export async function fetchMovies(filters: {
   }
 
   const queryString = new URLSearchParams(params).toString()
-  const url = `${YTS_API}/api/v2/list_movies.json?${queryString}`
+  
+  // Try each API mirror until one works
+  for (const baseUrl of YTS_APIS) {
+    try {
+      const url = `${baseUrl}/api/v2/list_movies.json?${queryString}`
+      
+      const res = await fetch(url, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Linux) AppleWebKit/534.30 (KHTML, like Gecko) PT/4.4.0',
+          'Accept': 'application/json',
+        },
+      })
 
-  const res = await fetch(url, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Linux) AppleWebKit/534.30 (KHTML, like Gecko) PT/4.4.0',
-      'Accept': 'application/json',
-    },
-  })
+      if (!res.ok) continue
 
-  if (!res.ok) {
-    throw new Error(`YTS API failed: ${res.status} ${res.statusText}`)
+      const data: YTSResponse = await res.json()
+
+      if (data.status !== 'ok') continue
+
+      const movies = (data.data.movies || []).map(formatMovie)
+      const hasMore = data.data.movie_count
+        ? data.data.movie_count > ((data.data.page_number || 1) * (data.data.limit || 50))
+        : false
+
+      return { results: movies, hasMore }
+    } catch (e) {
+      console.warn(`YTS API failed for ${baseUrl}:`, e)
+      continue
+    }
   }
 
-  const data: YTSResponse = await res.json()
-
-  if (data.status !== 'ok') {
-    throw new Error(`YTS API error: ${data.status_message}`)
-  }
-
-  const movies = (data.data.movies || []).map(formatMovie)
-  const hasMore = data.data.movie_count
-    ? data.data.movie_count > ((data.data.page_number || 1) * (data.data.limit || 50))
-    : false
-
-  return { results: movies, hasMore }
+  throw new Error('All YTS API mirrors failed')
 }
 
 export function getMovieFilters(): Filters {
@@ -203,42 +217,57 @@ export async function fetchMovieDetails(imdb_id: string): Promise<Movie | null> 
     with_images: 'true',
     with_cast: 'true',
   })
-  const url = `${YTS_API}/api/v2/movie_details.json?movie_id=${imdb_id}&${params}`
-
-  const res = await fetch(url, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Linux) AppleWebKit/534.30 (KHTML, like Gecko) PT/4.4.0',
-      'Accept': 'application/json',
-    },
-  })
-
-  if (!res.ok) {
-    throw new Error(`YTS API failed: ${res.status}`)
-  }
-
-  const data: YTSResponse = await res.json()
   
-  if (!data.data.movies || data.data.movies.length === 0) {
-    return null
-  }
+  for (const baseUrl of YTS_APIS) {
+    try {
+      const url = `${baseUrl}/api/v2/movie_details.json?movie_id=${imdb_id}&${params}`
 
-  return formatMovie(data.data.movies[0])
+      const res = await fetch(url, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Linux) AppleWebKit/534.30 (KHTML, like Gecko) PT/4.4.0',
+          'Accept': 'application/json',
+        },
+      })
+
+      if (!res.ok) continue
+
+      const data: YTSResponse = await res.json()
+      
+      if (!data.data.movies || data.data.movies.length === 0) {
+        return null
+      }
+
+      return formatMovie(data.data.movies[0])
+    } catch (e) {
+      console.warn(`YTS API details failed for ${baseUrl}:`, e)
+      continue
+    }
+  }
+  
+  return null
 }
 
 export async function fetchMovieSuggestions(movie_id: string): Promise<Movie[]> {
-  const url = `${YTS_API}/api/v2/movie_suggestions.json?movie_id=${movie_id}`
+  for (const baseUrl of YTS_APIS) {
+    try {
+      const url = `${baseUrl}/api/v2/movie_suggestions.json?movie_id=${movie_id}`
 
-  const res = await fetch(url, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Linux) AppleWebKit/534.30 (KHTML, like Gecko) PT/4.4.0',
-      'Accept': 'application/json',
-    },
-  })
+      const res = await fetch(url, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Linux) AppleWebKit/534.30 (KHTML, like Gecko) PT/4.4.0',
+          'Accept': 'application/json',
+        },
+      })
 
-  if (!res.ok) {
-    return []
+      if (!res.ok) continue
+
+      const data: YTSResponse = await res.json()
+      return (data.data.movies || []).map(formatMovie)
+    } catch (e) {
+      console.warn(`YTS API suggestions failed for ${baseUrl}:`, e)
+      continue
+    }
   }
-
-  const data: YTSResponse = await res.json()
-  return (data.data.movies || []).map(formatMovie)
+  
+  return []
 }
