@@ -4,10 +4,16 @@ import type { Movie, Filters, FetchResponse, Torrent } from '../../types'
 
 // YTS API mirrors - tried in order until one works
 const YTS_APIS = [
-  'https://yts.mx',
   'https://yts.lt',
-  'https://yts.am',
+  'https://yts.am', 
   'https://yts.ag',
+  'https://yts.mx',
+]
+
+// CORS proxies for when direct access fails
+const CORS_PROXIES = [
+  'https://api.allorigins.win/raw?url=',
+  'https://corsproxy.io/?',
 ]
 
 interface YTSResponse {
@@ -201,6 +207,41 @@ export async function fetchMovies(filters: {
       const errorMsg = e instanceof Error ? e.message : String(e)
       console.warn(`YTS API failed for ${baseUrl}:`, e)
       errors.push(`${baseUrl}: ${errorMsg}`)
+      continue
+    }
+  }
+
+  // Try CORS proxies as last resort
+  for (const proxy of CORS_PROXIES) {
+    try {
+      const targetUrl = `https://yts.lt/api/v2/list_movies.json?${queryString}`
+      const url = `${proxy}${encodeURIComponent(targetUrl)}`
+      console.log(`Trying CORS proxy: ${url}`)
+      
+      const res = await fetch(url)
+
+      if (!res.ok) {
+        errors.push(`proxy: HTTP ${res.status}`)
+        continue
+      }
+
+      const data: YTSResponse = await res.json()
+
+      if (data.status !== 'ok') {
+        errors.push(`proxy: status ${data.status}`)
+        continue
+      }
+
+      const movies = (data.data.movies || []).map(formatMovie)
+      const hasMore = data.data.movie_count
+        ? data.data.movie_count > ((data.data.page_number || 1) * (data.data.limit || 50))
+        : false
+
+      return { results: movies, hasMore }
+    } catch (e) {
+      const errorMsg = e instanceof Error ? e.message : String(e)
+      console.warn(`CORS proxy failed:`, e)
+      errors.push(`proxy: ${errorMsg}`)
       continue
     }
   }

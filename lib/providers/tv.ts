@@ -4,8 +4,14 @@ import type { Show, Filters, FetchResponse } from '../../types'
 
 // TV API endpoints - try each until one works
 const TV_API_ENDPOINTS = [
-  'https://tv-v2.api-fetch.website/',
-  'https://popcorn-time-api.com/',
+  'https://tv-v2.api-fetch.website',
+  'https://popcorn-time-api.com',
+]
+
+// CORS proxies for when direct access fails
+const CORS_PROXIES = [
+  'https://api.allorigins.win/raw?url=',
+  'https://corsproxy.io/?',
 ]
 
 interface TVShowResponse {
@@ -62,9 +68,12 @@ async function tryEndpoints<T>(
   params: URLSearchParams,
   formatter: (data: any) => T
 ): Promise<T | null> {
+  const errors: string[] = []
+  
   for (const endpoint of TV_API_ENDPOINTS) {
     try {
       const url = `${endpoint}${path}?${params.toString()}`
+      console.log(`Trying TV API: ${url}`)
       
       const res = await fetch(url, {
         headers: {
@@ -76,11 +85,39 @@ async function tryEndpoints<T>(
       if (res.ok) {
         const data = await res.json()
         return formatter(data)
+      } else {
+        errors.push(`${endpoint}: HTTP ${res.status}`)
       }
     } catch (e) {
+      const errorMsg = e instanceof Error ? e.message : String(e)
       console.warn(`TV API endpoint failed: ${endpoint}`, e)
+      errors.push(`${endpoint}: ${errorMsg}`)
     }
   }
+  
+  // Try CORS proxies as last resort
+  for (const proxy of CORS_PROXIES) {
+    try {
+      const targetUrl = `https://popcorn-time-api.com/${path}?${params.toString()}`
+      const url = `${proxy}${encodeURIComponent(targetUrl)}`
+      console.log(`Trying TV CORS proxy: ${url}`)
+      
+      const res = await fetch(url)
+
+      if (res.ok) {
+        const data = await res.json()
+        return formatter(data)
+      } else {
+        errors.push(`proxy: HTTP ${res.status}`)
+      }
+    } catch (e) {
+      const errorMsg = e instanceof Error ? e.message : String(e)
+      console.warn(`TV CORS proxy failed:`, e)
+      errors.push(`proxy: ${errorMsg}`)
+    }
+  }
+  
+  console.error(`All TV API mirrors failed: ${errors.join('; ')}`)
   return null
 }
 
