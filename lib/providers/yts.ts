@@ -165,9 +165,12 @@ export async function fetchMovies(filters: {
   const queryString = new URLSearchParams(params).toString()
   
   // Try each API mirror until one works
+  const errors: string[] = []
+  
   for (const baseUrl of YTS_APIS) {
     try {
       const url = `${baseUrl}/api/v2/list_movies.json?${queryString}`
+      console.log(`Trying YTS API: ${url}`)
       
       const res = await fetch(url, {
         headers: {
@@ -176,11 +179,17 @@ export async function fetchMovies(filters: {
         },
       })
 
-      if (!res.ok) continue
+      if (!res.ok) {
+        errors.push(`${baseUrl}: HTTP ${res.status}`)
+        continue
+      }
 
       const data: YTSResponse = await res.json()
 
-      if (data.status !== 'ok') continue
+      if (data.status !== 'ok') {
+        errors.push(`${baseUrl}: status ${data.status}`)
+        continue
+      }
 
       const movies = (data.data.movies || []).map(formatMovie)
       const hasMore = data.data.movie_count
@@ -189,12 +198,14 @@ export async function fetchMovies(filters: {
 
       return { results: movies, hasMore }
     } catch (e) {
+      const errorMsg = e instanceof Error ? e.message : String(e)
       console.warn(`YTS API failed for ${baseUrl}:`, e)
+      errors.push(`${baseUrl}: ${errorMsg}`)
       continue
     }
   }
 
-  throw new Error('All YTS API mirrors failed')
+  throw new Error(`All YTS API mirrors failed: ${errors.join('; ')}`)
 }
 
 export function getMovieFilters(): Filters {

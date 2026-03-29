@@ -30,7 +30,9 @@ function MovieContent() {
       })
       setMovies(results)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load movies')
+      console.error('Failed to load movies:', err)
+      const errorMsg = err instanceof Error ? err.message : 'Failed to load movies'
+      setError(`${errorMsg} (Check console for details)`)
     } finally {
       setLoading(false)
     }
